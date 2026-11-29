@@ -170,6 +170,7 @@ Map<String, Object?> personaAJson(PersonaACargo p) => {
       'ultimoEstoyBien': p.ultimoEstoyBien?.toIso8601String(),
       'cumplimiento': p.cumplimiento,
       'comparteUbicacion': p.comparteUbicacion,
+      'ultimaSenal': p.ultimaSenal?.toIso8601String(),
       'alertas': [
         for (final a in p.alertas)
           {
@@ -211,6 +212,7 @@ PersonaACargo? personaDeJson(Map<String, Object?> j) {
     ultimoEstoyBien: fechaDe(j['ultimoEstoyBien']),
     cumplimiento: j['cumplimiento'] as int?,
     comparteUbicacion: j['comparteUbicacion'] as bool? ?? false,
+    ultimaSenal: fechaDe(j['ultimaSenal']),
     alertas: listaDe(j['alertas'], (a) {
       final fecha = fechaDe(a['fecha']);
       return fecha == null

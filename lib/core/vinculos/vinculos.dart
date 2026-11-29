@@ -38,6 +38,7 @@ class Vinculos extends ChangeNotifier implements ServidorAlertas {
   }) : _reloj = reloj ?? DateTime.now,
        _lector = ubicacion {
     _estado.addListener(_alCambiarEstado);
+    _subCuenta = _servicio.cuentaActual().listen(_alCambiarCuenta, onError: (Object _) {});
     _alCambiarEstado();
   }
 
@@ -61,6 +62,7 @@ class Vinculos extends ChangeNotifier implements ServidorAlertas {
   Future<void> _cierre = Future.value();
 
   Timer? _reconexion;
+  StreamSubscription<String?>? _subCuenta;
 
   /// Hablando con el servidor. Antes de saberlo se supone que sí.
   bool _enLinea = true;
@@ -86,6 +88,13 @@ class Vinculos extends ChangeNotifier implements ServidorAlertas {
   /// Cada cuánto se actualiza la ubicación mientras se comparte.
   static const cadaUbicacion = Duration(minutes: 5);
 
+  // Persona: "mi celular sigue funcionando" para sus cuidadores
+  Timer? _relojSenal;
+
+  /// Cada cuánto el celular de la persona se reporta. Con la app cerrada lo
+  /// mantiene despierto el servicio en primer plano de la ronda.
+  static const cadaSenal = Duration(minutes: 10);
+
   // Persona: ficha del QR (RF-24, RF-25)
   String? _fichaToken;
   FichaPublica? _fichaPublicada;
@@ -108,6 +117,13 @@ class Vinculos extends ChangeNotifier implements ServidorAlertas {
 
   // Cuidador: alertas de cada persona (RF-15, RF-26)
   final Map<String, _Escucha> _subsAlertas = {};
+
+  // Cuidador: quién no se reporta (personaUid → si tenía señal la última vez)
+  final Map<String, bool> _conSenal = {};
+
+  /// Despierta justo cuando alguien cumpliría [EstadoCompartido.sinSenalTras]
+  /// sin reportarse: aunque no llegue nada del servidor, el tiempo pasa.
+  Timer? _revisionSenal;
   final Map<String, List<AlertaCompartida>> _alertas = {};
   final _novedades = StreamController<Novedad>.broadcast();
 
@@ -324,6 +340,21 @@ class Vinculos extends ChangeNotifier implements ServidorAlertas {
     _ubicacionEn = null;
   }
 
+  /// Mientras alguien la cuide, su celular se reporta cada [cadaSenal]. El
+  /// estado que publica ya cuenta como reporte, así que el primero sale solo.
+  void _revisarSenal() {
+    final uid = _uid;
+    if (uid != null && _sesion?.cuidador == false && cuidadoresActivos.isNotEmpty) {
+      _relojSenal ??= Timer.periodic(cadaSenal, (_) {
+        final ahora = _uid;
+        if (ahora != null) _servicio.reportarSenal(ahora).ignore();
+      });
+      return;
+    }
+    _relojSenal?.cancel();
+    _relojSenal = null;
+  }
+
   void _alPedirUbicacion(DateTime? pedidaEn) {
     if (pedidaEn == null) return;
     final anterior = _solicitudAtendida;
@@ -372,6 +403,20 @@ class Vinculos extends ChangeNotifier implements ServidorAlertas {
   }
 
   // ---------- Conexión ----------
+
+  /// Termina cuando acabó de cerrarse la sesión anterior (si la había). Antes
+  /// de entrar con el código SMS hay que esperarlo: si no, ese cierre sacaría
+  /// también a la sesión nueva.
+  Future<void> esperarCierre() => _cierre;
+
+  /// Entró con otra cuenta del servidor estando conectado (el código SMS lo
+  /// llevó a la cuenta que ya tenía ese número): todo se vuelve a conectar
+  /// con la nueva. Al cerrar sesión (`null`) no hay nada que hacer aquí.
+  void _alCambiarCuenta(String? uid) {
+    if (_cerrado || uid == null || _uid == null || uid == _uid) return;
+    _reiniciar(personaCerroSesion: false);
+    _alCambiarEstado();
+  }
 
   Future<void> _accion(Future<void> Function() hacer) async {
     await _uidOError();
@@ -477,6 +522,7 @@ class Vinculos extends ChangeNotifier implements ServidorAlertas {
           _esperaCuidadores = null;
           _revisarUbicacion();
           _publicarSiCambio();
+          _revisarSenal();
           notifyListeners();
         }),
       );
@@ -572,6 +618,11 @@ class Vinculos extends ChangeNotifier implements ServidorAlertas {
     _llegaronCuidadores = false;
     _relojUbicacion?.cancel();
     _relojUbicacion = null;
+    _relojSenal?.cancel();
+    _relojSenal = null;
+    _revisionSenal?.cancel();
+    _revisionSenal = null;
+    _conSenal.clear();
     _subSolicitudes?.cancelar();
     _subSolicitudes = null;
     _solicitudAtendida = null;
@@ -823,20 +874,66 @@ class Vinculos extends ChangeNotifier implements ServidorAlertas {
     if (hayNueva) _alertasNuevas.add(personaUid);
   }
 
-  void _ponerPersonas() => _estado.ponerPersonasVinculadas([
-    for (final v in _personas)
-      EstadoCompartido.comoPersona(
-        v,
-        _estados[v.personaUid],
-        alertas: _alertas[v.personaUid] ?? const [],
-        relacion: _estado.parentescoDe(v.personaUid),
-      ),
-  ]);
+  void _ponerPersonas() {
+    final ahora = _reloj();
+    _estado.ponerPersonasVinculadas([
+      for (final v in _personas)
+        EstadoCompartido.comoPersona(
+          v,
+          _estados[v.personaUid],
+          alertas: _alertas[v.personaUid] ?? const [],
+          relacion: _estado.parentescoDe(v.personaUid),
+          ahora: ahora,
+        ),
+    ]);
+    _avisarCambiosDeSenal(ahora);
+    _programarRevisionSenal(ahora);
+  }
+
+  void _programarRevisionSenal(DateTime ahora) {
+    _revisionSenal?.cancel();
+    _revisionSenal = null;
+    DateTime? proxima;
+    for (final v in _personas) {
+      final estado = _estados[v.personaUid];
+      final ultima = estado?.ultimaSenal;
+      if (estado == null || ultima == null || estado.enPausa || estado.sinSenal(ahora)) continue;
+      final cuando = ultima.add(EstadoCompartido.sinSenalTras);
+      if (proxima == null || cuando.isBefore(proxima)) proxima = cuando;
+    }
+    if (proxima == null || _cerrado) return;
+    _revisionSenal = Timer(proxima.difference(ahora) + const Duration(seconds: 1), _ponerPersonas);
+  }
+
+  /// Avisa cuando alguien deja de reportarse y cuando vuelve. Lo que ya estaba
+  /// así al abrir la app no es una novedad: se ve en su tarjeta.
+  void _avisarCambiosDeSenal(DateTime ahora) {
+    final siguen = <String>{};
+    for (final v in _personas) {
+      final estado = _estados[v.personaUid];
+      if (estado == null || estado.ultimaSenal == null) continue;
+      siguen.add(v.personaUid);
+      final conSenal = !estado.sinSenal(ahora);
+      final antes = _conSenal[v.personaUid];
+      _conSenal[v.personaUid] = conSenal;
+      if (antes == null || antes == conSenal) continue;
+      _novedades.add(
+        Novedad(
+          personaId: v.personaUid,
+          nombre: estado.nombre,
+          tipo: conSenal ? TipoNovedad.volvioSenal : TipoNovedad.sinSenal,
+          desde: estado.ultimaSenal,
+        ),
+      );
+    }
+    _conSenal.removeWhere((uid, _) => !siguen.contains(uid));
+  }
 
   @override
   void dispose() {
     _cerrado = true;
     _estado.removeListener(_alCambiarEstado);
+    _subCuenta?.cancel();
     for (final s in [
       ..._subs,
       ..._subsEstado.values,
@@ -849,6 +946,8 @@ class Vinculos extends ChangeNotifier implements ServidorAlertas {
     _reconexion?.cancel();
     _avisoSinConexion?.cancel();
     _relojUbicacion?.cancel();
+    _relojSenal?.cancel();
+    _revisionSenal?.cancel();
     _reintentoFicha?.cancel();
     _alertasNuevas.close();
     _novedades.close();
@@ -856,7 +955,7 @@ class Vinculos extends ChangeNotifier implements ServidorAlertas {
   }
 }
 
-enum TipoNovedad { pauso, reanudo, estoyBien, tomaOmitida }
+enum TipoNovedad { pauso, reanudo, estoyBien, tomaOmitida, sinSenal, volvioSenal }
 
 /// Algo que le conviene saber al cuidador, sin ser una emergencia.
 class Novedad {
@@ -864,11 +963,15 @@ class Novedad {
     required this.personaId,
     required this.nombre,
     required this.tipo,
+    this.desde,
   });
 
   final String personaId;
   final String nombre;
   final TipoNovedad tipo;
+
+  /// [TipoNovedad.sinSenal]: la última vez que su celular se reportó.
+  final DateTime? desde;
 
   /// "Rosa pausó su ronda. No te llegarán alertas hasta que la reanude."
   String get mensaje {
@@ -879,7 +982,20 @@ class Novedad {
       TipoNovedad.reanudo => '$quien reanudó su ronda.',
       TipoNovedad.estoyBien => '$quien dijo que está bien.',
       TipoNovedad.tomaOmitida => '$quien marcó que no tomó un medicamento.',
+      // "las 2:14 a. m." ya termina en punto: no se le pone otro.
+      TipoNovedad.sinSenal =>
+        'El celular de $quien no se reporta desde ${_cuando(desde)}${_cuando(desde).endsWith('.') ? '' : '.'} '
+            'Puede estar apagado o sin internet, y sus alertas no te llegarían. Llama para saber si está bien.',
+      TipoNovedad.volvioSenal => 'El celular de $quien volvió a reportarse.',
     };
+  }
+
+  /// "las 3:05 p. m." si fue hoy; si no, "ayer, 3:05 p. m.".
+  static String _cuando(DateTime? fecha) {
+    if (fecha == null) return 'hace rato';
+    final ahora = DateTime.now();
+    final hoy = fecha.year == ahora.year && fecha.month == ahora.month && fecha.day == ahora.day;
+    return hoy ? 'las ${horaCorta(fecha)}' : '${diaRelativo(fecha).toLowerCase()}, ${horaCorta(fecha)}';
   }
 }
 

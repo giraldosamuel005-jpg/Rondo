@@ -132,7 +132,12 @@ class EstadoCompartido {
     this.ubicacion,
     this.ubicacionEn,
     this.ultimaTomaOmitida,
+    this.ultimaSenal,
   });
+
+  /// Si el celular no se reporta en este tiempo, el cuidador ve "Sin señal".
+  /// Se reporta cada [Vinculos.cadaSenal] (10 min): son 3 reportes perdidos.
+  static const sinSenalTras = Duration(minutes: 35);
 
   final String nombre;
   final String celular;
@@ -151,6 +156,17 @@ class EstadoCompartido {
   /// Cuándo marcó que no tomó un medicamento, por última vez.
   final DateTime? ultimaTomaOmitida;
 
+  /// La última vez que su celular se reportó, con la hora del servidor. Solo
+  /// la lee el cuidador: la persona no la publica, la pone el servidor.
+  final DateTime? ultimaSenal;
+
+  /// Lleva rato sin reportarse estando su ronda activa. En pausa no cuenta:
+  /// con la ronda en pausa el celular deja de vigilar a propósito.
+  bool sinSenal(DateTime ahora) {
+    final ultima = ultimaSenal;
+    return !enPausa && ultima != null && ahora.difference(ultima) > sinSenalTras;
+  }
+
   /// Cómo la ve su cuidador. Sin estado publicado todavía: "Sin datos aún".
   /// Con una alerta sin atender, está en alerta. Su ubicación es la más
   /// reciente entre la que comparte y la de su última alerta.
@@ -159,6 +175,7 @@ class EstadoCompartido {
     EstadoCompartido? estado, {
     List<AlertaCompartida> alertas = const [],
     String relacion = '',
+    DateTime? ahora,
   }) {
     return PersonaACargo(
       id: vinculo.personaUid,
@@ -169,11 +186,13 @@ class EstadoCompartido {
         _ when alertas.any((a) => !a.atendida) => EstadoPersona.alerta,
         null => EstadoPersona.sinDatos,
         EstadoCompartido(enPausa: true) => EstadoPersona.enPausa,
+        _ when estado.sinSenal(ahora ?? DateTime.now()) => EstadoPersona.sinSenal,
         _ => EstadoPersona.activa,
       },
       ubicacion: _ubicacion(estado, alertas),
       comparteUbicacion: estado?.comparteUbicacion ?? false,
       ultimaTomaOmitida: estado?.ultimaTomaOmitida,
+      ultimaSenal: estado?.ultimaSenal,
       ultimoEstoyBien: estado?.ultimoEstoyBien,
       cumplimiento: estado?.cumplimiento,
       alertas: [
@@ -221,7 +240,8 @@ class EstadoCompartido {
       other.comparteUbicacion == comparteUbicacion &&
       other.ubicacion == ubicacion &&
       other.ubicacionEn == ubicacionEn &&
-      other.ultimaTomaOmitida == ultimaTomaOmitida;
+      other.ultimaTomaOmitida == ultimaTomaOmitida &&
+      other.ultimaSenal == ultimaSenal;
 
   @override
   int get hashCode => Object.hash(
@@ -234,5 +254,6 @@ class EstadoCompartido {
         ubicacion,
         ubicacionEn,
         ultimaTomaOmitida,
+        ultimaSenal,
       );
 }

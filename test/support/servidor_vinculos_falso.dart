@@ -81,6 +81,13 @@ class ServicioFalso implements ServicioVinculos {
   /// Cuánto se demora en cerrar (para probar entrar otra vez enseguida).
   Duration demoraAlCerrar = Duration.zero;
 
+  /// Para simular que entró con otra cuenta (el código SMS de un número que
+  /// ya tenía cuenta).
+  final cuenta = StreamController<String?>.broadcast();
+
+  @override
+  Stream<String?> cuentaActual() => cuenta.stream;
+
   @override
   Future<void> cerrarSesion() async {
     if (demoraAlCerrar > Duration.zero) await Future<void>.delayed(demoraAlCerrar);
@@ -173,10 +180,38 @@ class ServicioFalso implements ServicioVinculos {
     if (estado == null) {
       _servidor.estados.remove(personaUid);
     } else {
-      _servidor.estados[personaUid] = estado;
+      // Como en Firebase: publicar también cuenta como reporte del celular.
+      _servidor.estados[personaUid] = _conSenal(estado, _servidor.reloj());
     }
     _servidor._avisar();
   }
+
+  /// Cuántas veces se reportó cada celular.
+  static final Map<String, int> reportes = {};
+
+  @override
+  Future<void> reportarSenal(String personaUid) async {
+    _red();
+    if (personaUid != _uid) throw StateError('permission-denied');
+    final actual = _servidor.estados[personaUid];
+    if (actual == null) throw StateError('not-found');
+    reportes[personaUid] = (reportes[personaUid] ?? 0) + 1;
+    _servidor.estados[personaUid] = _conSenal(actual, _servidor.reloj());
+    _servidor._avisar();
+  }
+
+  static EstadoCompartido _conSenal(EstadoCompartido e, DateTime en) => EstadoCompartido(
+        nombre: e.nombre,
+        celular: e.celular,
+        enPausa: e.enPausa,
+        ultimoEstoyBien: e.ultimoEstoyBien,
+        cumplimiento: e.cumplimiento,
+        comparteUbicacion: e.comparteUbicacion,
+        ubicacion: e.ubicacion,
+        ubicacionEn: e.ubicacionEn,
+        ultimaTomaOmitida: e.ultimaTomaOmitida,
+        ultimaSenal: en,
+      );
 
   @override
   Future<void> publicarFicha(String personaUid, String token, FichaPublica ficha) async {

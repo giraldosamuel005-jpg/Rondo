@@ -57,6 +57,15 @@ abstract interface class ServicioVinculos {
   /// `null` borra lo publicado.
   Future<void> publicarEstado(String personaUid, EstadoCompartido? estado);
 
+  /// El ID de la cuenta con la que está conectado este celular, cada vez
+  /// que cambia (`null` sin sesión). Cambia, por ejemplo, si entra con el
+  /// código SMS a una cuenta que ya existía.
+  Stream<String?> cuentaActual();
+
+  /// "Mi celular sigue funcionando": actualiza la hora de su último reporte
+  /// ([EstadoCompartido.ultimaSenal]). Si no ha publicado su estado, no hace nada.
+  Future<void> reportarSenal(String personaUid);
+
   // ---------- Ficha médica del QR (RF-24, RF-25) ----------
 
   /// Crea o actualiza la ficha que se ve al escanear el QR con ese token.

@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../theme/rondo_colors.dart';
 
-enum StatusChipVariant { activa, alerta, pausa }
+enum StatusChipVariant { activa, alerta, pausa, sinSenal }
 
 /// Cápsula de estado: "Ronda activa", "En pausa", "Alerta".
 class StatusChip extends StatelessWidget {
@@ -19,6 +19,9 @@ class StatusChip extends StatelessWidget {
       StatusChipVariant.activa => (c.accentSoft, c.accent),
       StatusChipVariant.alerta => (c.alert.withValues(alpha: 0.18), c.alertText),
       StatusChipVariant.pausa => (c.neutralSoft, c.textSecondary),
+      // Coral: algo no funciona (el celular no se reporta). No es ámbar porque
+      // no es una emergencia confirmada.
+      StatusChipVariant.sinSenal => (c.errorText.withValues(alpha: 0.14), c.errorText),
     };
 
     return Container(

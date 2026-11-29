@@ -101,6 +101,17 @@ class PersonaDetallePage extends StatelessWidget {
                         AvisoAlertaPersona(persona: persona),
                         const SizedBox(height: 22),
                       ],
+                      if (persona.estado == EstadoPersona.sinSenal) ...[
+                        _AvisoSinSenal(nombre: nombre, desde: persona.ultimaSenal),
+                        const SizedBox(height: 22),
+                      ] else if (persona.ultimaSenal != null &&
+                          persona.estado != EstadoPersona.enPausa) ...[
+                        Text(
+                          'Su celular se reportó ${haceCuanto(persona.ultimaSenal!)}.',
+                          style: t.bodyMedium,
+                        ),
+                        const SizedBox(height: 22),
+                      ],
 
                       // ---------- Última ubicación ----------
                       const SectionLabel('Última ubicación'),
@@ -368,6 +379,54 @@ class _Fila extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Su ronda está activa pero su celular no se reporta: si se cae, la alerta
+/// podría no llegar. Se dice claro y con lo que conviene hacer.
+class _AvisoSinSenal extends StatelessWidget {
+  const _AvisoSinSenal({required this.nombre, required this.desde});
+
+  final String nombre;
+  final DateTime? desde;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.rondo;
+    final t = Theme.of(context).textTheme;
+    final cuando = desde == null ? 'hace rato' : haceCuanto(desde!);
+
+    return Semantics(
+      liveRegion: true,
+      child: Glass(
+        blur: false,
+        fill: c.errorText.withValues(alpha: 0.10),
+        borderColor: c.errorText,
+        borderWidth: 1.5,
+        padding: const EdgeInsets.all(16),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(Icons.signal_cellular_connected_no_internet_0_bar_rounded, size: 24, color: c.errorText),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Su celular no se reporta desde $cuando', style: t.titleMedium),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Puede estar apagado, sin batería o sin internet. Mientras tanto, si $nombre '
+                    'se cae, la alerta podría no llegarte. Llama para saber si está bien.',
+                    style: t.bodyMedium,
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

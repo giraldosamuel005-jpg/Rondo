@@ -39,7 +39,8 @@ void main() {
 
   /// Corre [prueba] con un reloj de mentiras que avanza cuando ella diga.
   void conReloj(void Function(FakeAsync tiempo, ControlAlerta control) prueba) => fakeAsync((tiempo) {
-        final inicio = DateTime(2026, 11, 24, 15, 42);
+        // Hoy: la app deja de mostrar una alerta abierta pasado un día.
+        final inicio = DateTime.now();
         final control = ControlAlerta(
           estado,
           ubicacion: gps,

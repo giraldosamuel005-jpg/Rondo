@@ -214,6 +214,11 @@ class _TarjetaPersona extends StatelessWidget {
                   child: EstadoPersonaChip(estado: persona.estado),
                 ),
                 const SizedBox(height: 12),
+                if (persona.estado == EstadoPersona.sinSenal && persona.ultimaSenal != null)
+                  _Dato(
+                    icono: Icons.signal_cellular_connected_no_internet_0_bar_rounded,
+                    texto: 'Su celular no se reporta desde ${haceCuanto(persona.ultimaSenal!)}',
+                  ),
                 if (ubicacion != null)
                   _Dato(
                     icono: Icons.place_rounded,
@@ -265,6 +270,10 @@ class EstadoPersonaChip extends StatelessWidget {
       EstadoPersona.sinDatos => const StatusChip(
         label: 'Sin datos aún',
         variant: StatusChipVariant.pausa,
+      ),
+      EstadoPersona.sinSenal => const StatusChip(
+        label: 'Sin señal',
+        variant: StatusChipVariant.sinSenal,
       ),
     };
   }

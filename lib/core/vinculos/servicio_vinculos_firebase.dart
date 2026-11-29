@@ -48,6 +48,9 @@ class ServicioVinculosFirebase implements ServicioVinculos {
   Future<void> cerrarSesion() => _auth.signOut();
 
   @override
+  Stream<String?> cuentaActual() => _auth.authStateChanges().map((u) => u?.uid);
+
+  @override
   Future<void> crearInvitacion(Invitacion invitacion) async {
     final ref = _invitaciones.doc(invitacion.codigo);
     // Transacción y no un simple set: sin internet falla en vez de quedar en
@@ -155,8 +158,16 @@ class ServicioVinculosFirebase implements ServicioVinculos {
       },
       'ultimaTomaOmitida': _fecha(estado.ultimaTomaOmitida),
       'actualizadoEn': FieldValue.serverTimestamp(),
+      'ultimaSenal': FieldValue.serverTimestamp(),
     }, SetOptions(merge: true));
   }
+
+  /// `update` y no `set`: si ya no comparte nada (borró su estado), no lo
+  /// vuelve a crear. Con la hora del servidor, así no importa si el reloj del
+  /// celular está mal; sin internet queda en cola y se envía al volver.
+  @override
+  Future<void> reportarSenal(String personaUid) =>
+      _personas.doc(personaUid).update({'ultimaSenal': FieldValue.serverTimestamp()});
 
   // ---------- Ficha médica del QR ----------
   // Un `set` normal y no una transacción: sin internet queda en cola y se
@@ -346,5 +357,6 @@ class ServicioVinculosFirebase implements ServicioVinculos {
         },
         ubicacionEn: (m['ubicacionEn'] as Timestamp?)?.toDate(),
         ultimaTomaOmitida: (m['ultimaTomaOmitida'] as Timestamp?)?.toDate(),
+        ultimaSenal: (m['ultimaSenal'] as Timestamp?)?.toDate(),
       );
 }

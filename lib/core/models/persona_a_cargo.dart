@@ -11,6 +11,10 @@ enum EstadoPersona {
 
   /// Ya está vinculada, pero su celular todavía no ha compartido su estado.
   sinDatos,
+
+  /// Su ronda está activa, pero su celular no se reporta hace rato: puede
+  /// estar apagado, sin batería o sin internet, y sus alertas no llegarían.
+  sinSenal,
 }
 
 /// Última ubicación conocida.
@@ -72,6 +76,7 @@ class PersonaACargo {
     this.cumplimiento,
     this.comparteUbicacion = false,
     this.ultimaTomaOmitida,
+    this.ultimaSenal,
     this.alertas = const [],
   });
 
@@ -96,6 +101,9 @@ class PersonaACargo {
   /// Cuándo marcó que no tomó un medicamento, por última vez.
   final DateTime? ultimaTomaOmitida;
 
+  /// La última vez que su celular se reportó. `null` si no se sabe.
+  final DateTime? ultimaSenal;
+
   /// Alertas recientes, de la más nueva a la más vieja.
   final List<AlertaPersona> alertas;
 
@@ -112,6 +120,7 @@ class PersonaACargo {
         cumplimiento: cumplimiento,
         comparteUbicacion: comparteUbicacion,
         ultimaTomaOmitida: ultimaTomaOmitida,
+        ultimaSenal: ultimaSenal,
         alertas: alertas ?? this.alertas,
       );
 

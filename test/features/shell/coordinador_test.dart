@@ -170,9 +170,7 @@ void main() {
     final deAna = Vinculos(servidor.celular('ana'), estado);
     final alarma = AlarmaFalsa();
     final cuidador = AlertasCuidador(estado, deAna, alarma: alarma, notificaciones: avisos);
-    for (final cerrar in [deRosa.dispose, deAna.dispose, cuidador.dispose]) {
-      addTearDown(cerrar);
-    }
+    addTearDown(cuidador.dispose);
     await montar(tester, estado, cuidador: cuidador, vinculos: deAna);
     final invitacion = await deRosa.invitar(ana);
     await deAna.aceptar(invitacion.codigo);
@@ -196,6 +194,10 @@ void main() {
     expect(alarma.sonando, isFalse);
     expect(servidor.alertas['rosa']!.single.atendida, isTrue);
     cuidador.silenciar();
+    // Sus relojes (el reporte del celular de Rosa y la revisión de Ana) se
+    // apagan antes de que la prueba revise que no quedó ninguno andando.
+    deRosa.dispose();
+    deAna.dispose();
     await tester.pump();
   });
 }

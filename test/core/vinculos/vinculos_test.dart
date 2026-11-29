@@ -614,6 +614,116 @@ void main() {
     });
   });
 
+  group('reporte del celular (sin señal)', () {
+    late FakeAsync tiempo;
+    late ServidorFalso servidor;
+    late AppState rosa, ana;
+    late Vinculos deRosa, deAna;
+    late List<Novedad> novedades;
+    final inicio = DateTime(2026, 11, 28, 9);
+    DateTime ahora() => inicio.add(tiempo.elapsed);
+
+    /// Rosa y Ana vinculadas, con la ronda de Rosa activa.
+    void montar(FakeAsync t) {
+      tiempo = t;
+      servidor = ServidorFalso(reloj: ahora);
+      rosa = AppState()
+        ..iniciarSesion('3104567890')
+        ..guardarPerfil(nombre: 'Rosa', tipo: TipoCuenta.paraMi)
+        ..agregarContacto(const Contacto(nombre: 'Ana', celular: '3001234567'))
+        ..activarRonda();
+      ana = AppState()
+        ..iniciarSesion('3001234567')
+        ..guardarPerfil(nombre: 'Ana', tipo: TipoCuenta.cuidador);
+      deRosa = Vinculos(servidor.celular('rosa'), rosa, reloj: ahora);
+      deAna = Vinculos(servidor.celular('ana'), ana, reloj: ahora);
+      novedades = [];
+      deAna.novedades.listen(novedades.add);
+      tiempo.flushMicrotasks();
+      deRosa.invitar(rosa.contactos.single).then((i) => deAna.aceptar(i.codigo));
+      tiempo.elapse(const Duration(seconds: 1));
+    }
+
+    EstadoPersona estadoDeRosa() => ana.personasACargo.single.estado;
+
+    test('mientras su celular se reporte, sigue "Ronda activa"', () {
+      fakeAsync((t) {
+        montar(t);
+        ServicioFalso.reportes.clear();
+        tiempo.elapse(const Duration(hours: 2));
+
+        expect(estadoDeRosa(), EstadoPersona.activa);
+        expect(ServicioFalso.reportes['rosa'], greaterThanOrEqualTo(11)); // Cada 10 min
+        expect(novedades, isEmpty);
+        deRosa.dispose();
+        deAna.dispose();
+      });
+    });
+
+    test('si su celular deja de reportarse, Ana ve "Sin señal" y le llega un aviso', () {
+      fakeAsync((t) {
+        montar(t);
+        deRosa.dispose(); // Se le apagó el celular
+        tiempo.elapse(const Duration(minutes: 30));
+        expect(estadoDeRosa(), EstadoPersona.activa); // Todavía no: puede ser un rato
+
+        tiempo.elapse(const Duration(minutes: 6));
+        expect(estadoDeRosa(), EstadoPersona.sinSenal);
+        expect(ana.personasACargo.single.ultimaSenal, inicio); // Cuando publicó su estado
+        expect(novedades.map((n) => n.tipo), [TipoNovedad.sinSenal]);
+        expect(novedades.single.mensaje, contains('El celular de Rosa no se reporta'));
+        expect(novedades.single.mensaje, isNot(contains('..')));
+
+        // Pasa más tiempo: no se repite el aviso.
+        tiempo.elapse(const Duration(hours: 1));
+        expect(novedades, hasLength(1));
+
+        // Lo prende otra vez: vuelve a "Ronda activa" y se avisa.
+        final otraVez = Vinculos(servidor.celular('rosa'), rosa, reloj: ahora);
+        tiempo.elapse(const Duration(seconds: 2));
+        expect(estadoDeRosa(), EstadoPersona.activa);
+        expect(novedades.map((n) => n.tipo), [TipoNovedad.sinSenal, TipoNovedad.volvioSenal]);
+        otraVez.dispose();
+        deAna.dispose();
+      });
+    });
+
+    test('con la ronda en pausa no se dice "Sin señal"', () {
+      fakeAsync((t) {
+        montar(t);
+        rosa.alternarPausa();
+        tiempo.elapse(const Duration(seconds: 1));
+        deRosa.dispose();
+        tiempo.elapse(const Duration(hours: 3));
+
+        expect(estadoDeRosa(), EstadoPersona.enPausa);
+        expect(novedades.map((n) => n.tipo), [TipoNovedad.pauso]);
+        deAna.dispose();
+      });
+    });
+
+    test('si Ana abre la app y Rosa ya estaba sin señal, se ve pero no suena un aviso', () {
+      fakeAsync((t) {
+        montar(t);
+        deRosa.dispose();
+        deAna.dispose();
+        tiempo.elapse(const Duration(hours: 1));
+
+        final anaOtraVez = AppState()
+          ..iniciarSesion('3001234567')
+          ..guardarPerfil(nombre: 'Ana', tipo: TipoCuenta.cuidador);
+        final deAna2 = Vinculos(servidor.celular('ana'), anaOtraVez, reloj: ahora);
+        final avisos = <Novedad>[];
+        deAna2.novedades.listen(avisos.add);
+        tiempo.elapse(const Duration(seconds: 2));
+
+        expect(anaOtraVez.personasACargo.single.estado, EstadoPersona.sinSenal);
+        expect(avisos, isEmpty);
+        deAna2.dispose();
+      });
+    });
+  });
+
   test('si la escucha de alertas falla, se vuelve a intentar sola', () {
     fakeAsync((tiempo) {
       final servidor = ServidorFalso()..alertasFallan = true;
