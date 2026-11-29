@@ -5,15 +5,18 @@ import '../theme/rondo_colors.dart';
 import '../theme/rondo_text.dart';
 import 'glass.dart';
 
-/// Las 4 casillas del código SMS.
+/// Las casillas del código SMS (4 en el modo simulado, 6 con SMS real).
 ///
 /// Truco: un campo de texto INVISIBLE encima de 4 cajas de vidrio.
 /// La persona escribe en el campo (borrar retrocede solo, y Android puede
 /// autocompletar el código del SMS); las cajas solo muestran los dígitos.
+/// Al borrar todo (por ejemplo, después de un código incorrecto) el campo
+/// sigue con el teclado abierto.
 class CodeInput extends StatelessWidget {
   const CodeInput({
     super.key,
     required this.controller,
+    this.largo = 4,
     this.hasError = false,
     this.onChanged,
     this.autofocus = true,
@@ -24,7 +27,7 @@ class CodeInput extends StatelessWidget {
   final ValueChanged<String>? onChanged;
   final bool autofocus;
 
-  static const largo = 4;
+  final int largo;
 
   @override
   Widget build(BuildContext context) {
@@ -40,7 +43,7 @@ class CodeInput extends StatelessWidget {
               return Row(
                 children: [
                   for (var i = 0; i < largo; i++) ...[
-                    if (i > 0) const SizedBox(width: 10),
+                    if (i > 0) SizedBox(width: largo > 4 ? 6 : 10),
                     Expanded(child: _Casilla(indice: i, codigo: codigo, hasError: hasError)),
                   ],
                 ],

@@ -123,7 +123,7 @@ class _LoginPageState extends State<LoginPage> {
                       ),
                       const SizedBox(height: 12),
                       Text(
-                        'Te llega un SMS de 4 dígitos. Sin contraseñas.',
+                        'Entras con un código. Sin contraseñas.',
                         textAlign: TextAlign.center,
                         style: t.labelLarge!.copyWith(fontWeight: FontWeight.w400),
                       ),

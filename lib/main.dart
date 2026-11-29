@@ -12,6 +12,8 @@ import 'core/alertas/control_alerta.dart';
 import 'core/biometria/servicio_biometria.dart';
 import 'core/deteccion/vigilante_caidas.dart';
 import 'core/fondo/fondo.dart';
+import 'core/ingreso/ingreso_firebase.dart';
+import 'core/ingreso/servicio_ingreso.dart';
 import 'core/notificaciones/notificaciones.dart';
 import 'core/permisos/vigilante_permisos.dart';
 import 'core/persistencia/almacen_local.dart';
@@ -31,6 +33,12 @@ import 'firebase_options.dart';
 /// `flutter run --dart-define=FIREBASE_LOCAL=10.0.2.2` (10.0.2.2 es el
 /// computador, visto desde el emulador).
 const _firebaseLocal = String.fromEnvironment('FIREBASE_LOCAL');
+
+/// RF-01: por ahora se entra con el código 1234, sin SMS, porque Firebase solo
+/// envía SMS con el plan Blaze. El SMS real ya está hecho (`IngresoFirebase`):
+/// se enciende compilando con `--dart-define=INGRESO_SMS=true`, después de
+/// configurar Firebase (ver `lib/core/ingreso/ingreso_firebase.dart`).
+const _ingresoSms = bool.fromEnvironment('INGRESO_SMS');
 
 /// Con esta llave se abren pantallas (alertas) desde fuera de ellas.
 final _navegador = GlobalKey<NavigatorState>();
@@ -76,6 +84,10 @@ Future<void> main() async {
       providers: [
         // UN solo AppState para todas las pantallas, ya con los datos guardados.
         ChangeNotifierProvider.value(value: estado),
+        // Código SMS para entrar (RF-01).
+        Provider<ServicioIngreso>.value(
+          value: conFirebase && _ingresoSms ? IngresoFirebase() : const IngresoSimulado(),
+        ),
         // Huella para reingresar (RF-02).
         Provider<ServicioBiometria>.value(value: servicioBiometriaDeLaPlataforma()),
         // La alerta de la persona: cuenta regresiva, SMS y servidor (RF-13 a RF-17).

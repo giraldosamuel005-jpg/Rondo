@@ -40,6 +40,10 @@ Cada requerimiento indica qué hace la app, cómo funciona, qué datos maneja y 
   - "Demasiados intentos fallidos. Pide un código nuevo." (máximo 3 intentos por código; se puede pedir otro código cada 30 s)
   - "El código expiró. Solicita uno nuevo."
   - "No pudimos enviar el SMS. Revisa tu conexión e intenta otra vez."
+- **Cómo está hecho (2026-11-28):** **Por ahora no se envía SMS: el código es siempre 1234** y la pantalla lo muestra. Firebase solo envía SMS con el plan Blaze (de pago), y el equipo decidió no activarlo. La cuenta en el servidor es anónima.
+  - **El SMS real ya está programado y apagado** (`lib/core/ingreso/ingreso_firebase.dart`, Firebase Authentication por número de celular). Se enciende compilando con `--dart-define=INGRESO_SMS=true`, después de habilitar "Teléfono" en Firebase, pasar a Blaze y registrar las huellas SHA-1 y SHA-256 del APK. Así se probó con el Firebase local: sale el SMS, si Android lo lee solo se entra sin escribirlo, y la cuenta queda atada al número.
+  - **Con SMS real, el código tiene 6 dígitos, no 4:** Firebase siempre envía 6.
+  - **Errores añadidos para el SMS real:** "Hiciste muchos intentos seguidos.", "El ingreso por SMS no está activado en el servidor de Rondó." y "No pudimos confirmar el código."
 
 #### RF-02 — Reingreso con huella o Face ID
 - **Cómo funciona:** Tras el primer ingreso, la app ofrece activar huella o Face ID. En los siguientes ingresos el sistema operativo valida la biometría y la app solo recibe "válido" o "no válido". Si falla, se usa el código SMS.
@@ -364,6 +368,7 @@ Cada requerimiento indica qué hace la app, cómo funciona, qué datos maneja y 
   - **Novedades:** notificación cuando la persona pausa o reanuda su ronda, dice que está bien o marca que no tomó un medicamento.
   - **Parentesco:** el cuidador lo escribe al aceptar la invitación ("Mamá") y queda solo en su celular.
   - **Sin conexión** se muestra "Sin conexión. Mostrando datos de hace [X] minutos." y se sigue viendo lo último.
+  - **Sin señal (2026-11-28):** mientras alguien la cuida, el celular de la persona se reporta cada 10 minutos, también con la app cerrada. Si pasan 35 minutos sin reporte y su ronda está activa, el cuidador ve "Sin señal" ("Su celular no se reporta desde hace [X]") y recibe una notificación: "El celular de [nombre] no se reporta desde las [hora]. Puede estar apagado o sin internet, y sus alertas no te llegarían. Llama para saber si está bien.". Cuando vuelve a reportarse se le avisa. Con la ronda en pausa no se dice nada, porque el celular deja de vigilar a propósito.
 
 #### RF-27 — Limitar al cuidador a los datos de quien lo invitó, y cortar su acceso si el usuario revoca el vínculo
 - **Cómo funciona:** En cada consulta el servidor verifica que exista un vínculo activo entre el cuidador y la persona. Si el usuario revoca el vínculo, la consulta se rechaza desde ese momento.
@@ -482,3 +487,5 @@ Cada requerimiento indica qué hace la app, cómo funciona, qué datos maneja y 
 | 2026-11-24 | RF-26 / RF-30 | La persona puede compartir su ubicación con sus cuidadores, con un consentimiento aparte. Sección 3.4: cambia la nota sobre el uso de la ubicación. |
 | 2026-11-24 | RF-31 / RF-32 | Se pueden editar contactos, y se agregan el permiso de notificaciones y los avisos de protección en Inicio. |
 | 2026-11-24 | RF-24 | La pantalla del QR dice si el código ya se puede escanear. Si la ficha no se pudo subir, lo muestra y lo reintenta cada 15 s (antes no avisaba ni reintentaba). |
+| 2026-11-28 | RF-01 | Se mantiene el código 1234 sin SMS, porque Firebase solo envía SMS con el plan Blaze. El SMS real queda programado y apagado; con él, el código tendría 6 dígitos en vez de 4. |
+| 2026-11-28 | RF-26 | El celular de la persona se reporta cada 10 minutos y el cuidador ve "Sin señal" si pasan 35 sin reporte, con una notificación. |

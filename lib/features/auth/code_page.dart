@@ -3,6 +3,7 @@ import 'dart:async'; // Timer (cuenta regresiva para reenviar)
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/ingreso/servicio_ingreso.dart';
 import '../../core/state/app_state.dart';
 import '../../core/theme/rondo_colors.dart';
 import '../../core/utils/formato.dart';
@@ -13,10 +14,11 @@ import '../../core/widgets/glass.dart';
 import '../../core/widgets/primary_button.dart';
 import '../../core/widgets/rondo_back_button.dart';
 import '../../core/widgets/secondary_button.dart';
+import '../../core/vinculos/vinculos.dart';
 import '../onboarding/profile_page.dart';
 import '../shell/main_shell.dart';
 
-/// 04 · Código (RF-01): la persona escribe el código de 4 dígitos.
+/// 04 · Código (RF-01): sale el SMS y la persona escribe el código.
 class CodePage extends StatefulWidget {
   const CodePage({super.key, required this.celular});
 
@@ -28,15 +30,19 @@ class CodePage extends StatefulWidget {
 }
 
 class _CodePageState extends State<CodePage> {
-  // TEMPORAL: mientras no hay servidor, el código correcto siempre es este.
-  static const _codigoDePrueba = '1234';
   static const _intentosMaximos = 3;
   static const _segundosParaReenviar = 30;
 
+  late final ServicioIngreso _ingreso = context.read<ServicioIngreso?>() ?? const IngresoSimulado();
   final _codigoController = TextEditingController();
   int _intentosRestantes = _intentosMaximos;
-  int _segundosRestantes = _segundosParaReenviar;
+  int _segundosRestantes = 0;
   Timer? _temporizador;
+
+  /// El SMS que salió. `null` mientras se envía o si no se pudo enviar.
+  EnvioCodigo? _envio;
+  bool _enviando = false;
+  bool _confirmando = false;
 
   // Error actual: título (el problema) y mensaje (la salida).
   String? _errorTitulo;
@@ -45,7 +51,8 @@ class _CodePageState extends State<CodePage> {
   @override
   void initState() {
     super.initState();
-    _iniciarTemporizador();
+    // Al abrir la pantalla sale el SMS.
+    WidgetsBinding.instance.addPostFrameCallback((_) => _enviar());
   }
 
   @override
@@ -67,51 +74,100 @@ class _CodePageState extends State<CodePage> {
     });
   }
 
-  void _confirmar() {
-    if (_codigoController.text == _codigoDePrueba) {
-      // Reemplaza esta pantalla por el registro: "atrás" vuelve a Entrar,
-      // no a escribir el código otra vez.
-      final estado = context.read<AppState>();
-      estado.iniciarSesion(widget.celular);
-      // Quien ya terminó su registro (entra con el código porque no pudo con
-      // la huella, RF-02) va directo a Inicio, sin repetir el registro.
-      if (estado.registroCompleto) {
-        Navigator.of(context).pushAndRemoveUntil(
-          MaterialPageRoute(builder: (_) => const MainShell()),
-          (_) => false,
-        );
-        return;
-      }
-      Navigator.of(context).pushReplacement(
-        MaterialPageRoute(builder: (_) => const ProfilePage()),
-      );
-      return;
-    }
-
-    setState(() {
-      _intentosRestantes--;
-      _codigoController.clear(); // Para que vuelva a escribirlo sin borrar
-      if (_intentosRestantes > 0) {
-        final palabra = _intentosRestantes == 1 ? 'intento' : 'intentos';
-        _errorTitulo = 'El código es incorrecto. Intenta de nuevo.';
-        _errorMensaje = 'Te quedan $_intentosRestantes $palabra. También puedes pedir uno nuevo.';
-      } else {
-        _errorTitulo = 'Demasiados intentos fallidos.';
-        _errorMensaje = 'Pide un código nuevo para continuar.';
-      }
-    });
+  void _mostrarError(ErrorIngreso e) {
+    _errorTitulo = e.titulo;
+    _errorMensaje = e.mensaje;
   }
 
-  void _reenviar() {
+  /// Pide el SMS (o lo vuelve a pedir).
+  Future<void> _enviar() async {
+    if (_enviando) return;
+    final anterior = _envio;
     setState(() {
+      _enviando = true;
       _codigoController.clear();
       _errorTitulo = null;
       _errorMensaje = null;
-      _intentosRestantes = _intentosMaximos;
-      _iniciarTemporizador();
     });
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Te enviamos un código nuevo.')),
+    try {
+      final envio = await _ingreso.enviarCodigo(widget.celular, anterior: anterior);
+      if (!mounted) return;
+      setState(() {
+        _envio = envio;
+        _intentosRestantes = _intentosMaximos;
+        _iniciarTemporizador();
+      });
+      if (anterior != null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Te enviamos un código nuevo.')),
+        );
+      }
+      // Si Android lee el SMS solo, se entra sin escribir nada.
+      envio.automatico.then((_) {
+        if (mounted && identical(_envio, envio)) _entrar();
+      }, onError: (Object _) {});
+    } on ErrorIngreso catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _mostrarError(e);
+        _segundosRestantes = 0; // Puede volver a pedirlo ya
+      });
+    } finally {
+      if (mounted) setState(() => _enviando = false);
+    }
+  }
+
+  Future<void> _confirmar() async {
+    final envio = _envio;
+    if (envio == null || _confirmando) return;
+    setState(() => _confirmando = true);
+    try {
+      // Si acaba de cerrar sesión, primero termina de cerrarse la anterior:
+      // si no, ese cierre sacaría también a esta.
+      await context.read<Vinculos?>()?.esperarCierre();
+      await _ingreso.confirmar(envio, _codigoController.text);
+      if (mounted) _entrar();
+    } on ErrorIngreso catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _codigoController.clear(); // Para que vuelva a escribirlo sin borrar
+        if (e.motivo != MotivoIngreso.codigoIncorrecto) {
+          _mostrarError(e);
+          if (e.motivo == MotivoIngreso.expirado) _segundosRestantes = 0;
+          return;
+        }
+        _intentosRestantes--;
+        if (_intentosRestantes > 0) {
+          final palabra = _intentosRestantes == 1 ? 'intento' : 'intentos';
+          _errorTitulo = ErrorIngreso.incorrecto.titulo;
+          _errorMensaje = 'Te quedan $_intentosRestantes $palabra. También puedes pedir uno nuevo.';
+        } else {
+          _errorTitulo = 'Demasiados intentos fallidos.';
+          _errorMensaje = 'Pide un código nuevo para continuar.';
+        }
+      });
+    } finally {
+      if (mounted) setState(() => _confirmando = false);
+    }
+  }
+
+  /// El código fue correcto: sigue el registro, o Inicio si ya lo tenía.
+  void _entrar() {
+    // Reemplaza esta pantalla por el registro: "atrás" vuelve a Entrar,
+    // no a escribir el código otra vez.
+    final estado = context.read<AppState>();
+    estado.iniciarSesion(widget.celular);
+    // Quien ya terminó su registro (entra con el código porque no pudo con
+    // la huella, RF-02) va directo a Inicio, sin repetir el registro.
+    if (estado.registroCompleto) {
+      Navigator.of(context).pushAndRemoveUntil(
+        MaterialPageRoute(builder: (_) => const MainShell()),
+        (_) => false,
+      );
+      return;
+    }
+    Navigator.of(context).pushReplacement(
+      MaterialPageRoute(builder: (_) => const ProfilePage()),
     );
   }
 
@@ -120,7 +176,12 @@ class _CodePageState extends State<CodePage> {
     final c = context.rondo;
     final t = Theme.of(context).textTheme;
     final hayError = _errorTitulo != null;
-    final puedeConfirmar = _codigoController.text.length == CodeInput.largo && _intentosRestantes > 0;
+    final largo = _ingreso.largoCodigo;
+    final puedeConfirmar = _envio != null &&
+        !_confirmando &&
+        _codigoController.text.length == largo &&
+        _intentosRestantes > 0;
+    final puedeReenviar = !_enviando && !_confirmando && _segundosRestantes == 0;
     final segundos = _segundosRestantes.toString().padLeft(2, '0');
 
     return Scaffold(
@@ -143,7 +204,7 @@ class _CodePageState extends State<CodePage> {
                       const SizedBox(height: 8),
                       Text.rich(
                         TextSpan(
-                          text: 'Lo enviamos al ',
+                          text: _enviando && _envio == null ? 'Enviándolo al ' : 'Lo enviamos al ',
                           children: [
                             TextSpan(
                               text: formatearCelular(widget.celular),
@@ -156,8 +217,9 @@ class _CodePageState extends State<CodePage> {
                       ),
                       const SizedBox(height: 28),
 
-                      // ---------- Las 4 casillas ----------
+                      // ---------- Las casillas ----------
                       CodeInput(
+                        largo: largo,
                         controller: _codigoController,
                         hasError: hayError,
                         onChanged: (_) => setState(() {
@@ -198,25 +260,31 @@ class _CodePageState extends State<CodePage> {
 
                       // ---------- Botones ----------
                       PrimaryButton(
-                        label: 'Confirmar',
+                        label: _confirmando ? 'Confirmando…' : 'Confirmar',
                         onPressed: puedeConfirmar ? _confirmar : null,
                       ),
                       const SizedBox(height: 10),
                       SecondaryButton(
-                        label: _segundosRestantes == 0
-                            ? 'Reenviar código'
-                            : 'Reenviar en 0:$segundos',
-                        onPressed: _segundosRestantes == 0 ? _reenviar : null,
+                        label: _enviando
+                            ? 'Enviando el código…'
+                            : _envio == null
+                                ? 'Enviar el código otra vez'
+                                : _segundosRestantes == 0
+                                    ? 'Reenviar código'
+                                    : 'Reenviar en 0:$segundos',
+                        onPressed: puedeReenviar ? _enviar : null,
                       ),
                       const SizedBox(height: 12),
 
-                      // TEMPORAL: ayuda para probar sin servidor. Se borra con Firebase.
-                      Text(
-                        'Código de prueba: $_codigoDePrueba',
-                        textAlign: TextAlign.center,
-                        style: t.bodySmall,
-                      ),
-                      const SizedBox(height: 12),
+                      // Solo en el modo simulado (pruebas, demo sin SMS).
+                      if (_ingreso.codigoDePrueba case final codigo?) ...[
+                        Text(
+                          'Código de prueba: $codigo',
+                          textAlign: TextAlign.center,
+                          style: t.bodySmall,
+                        ),
+                        const SizedBox(height: 12),
+                      ],
                     ],
                   ),
                 ),
