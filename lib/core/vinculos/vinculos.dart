@@ -810,6 +810,12 @@ class Vinculos extends ChangeNotifier implements ServidorAlertas {
       _estados.remove(antes.personaUid);
       _alertas.remove(antes.personaUid);
     }
+    // Si volvió a vincularse, el aviso de que dejó de compartir ya no aplica.
+    _retirados.removeWhere(
+      (nombre) => nuevos.any(
+        (v) => nombre == v.personaNombre || nombre == _estados[v.personaUid]?.nombre,
+      ),
+    );
     for (final v in nuevos) {
       _subsEstado.putIfAbsent(
         v.personaUid,

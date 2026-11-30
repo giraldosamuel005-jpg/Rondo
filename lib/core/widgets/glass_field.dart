@@ -113,16 +113,22 @@ class _GlassFieldState extends State<GlassField> {
       ),
     );
 
-    if (!hayError) return contenido;
-
-    return Container(
-      margin: const EdgeInsets.all(6),
-      decoration: BoxDecoration(
-        color: c.errorSurface,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: c.error, width: 1.5),
+    // La estructura es siempre la misma, con o sin error: si cambiara, Flutter
+    // recrearía el TextField y el campo perdería el foco al escribir la primera
+    // letra (justo cuando el error desaparece).
+    return Padding(
+      padding: EdgeInsets.all(hayError ? 6 : 0),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: hayError ? c.errorSurface : null,
+          borderRadius: BorderRadius.circular(18),
+          border: hayError ? Border.all(color: c.error, width: 1.5) : null,
+        ),
+        child: Padding(
+          padding: EdgeInsets.all(hayError ? 1.5 : 0),
+          child: contenido,
+        ),
       ),
-      child: contenido,
     );
   }
 }

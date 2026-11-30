@@ -171,6 +171,19 @@ void main() {
       expect(servidor.estados, isEmpty); // Ya no hay a quién mostrárselo
     });
 
+    test('si vuelve a vincularse, el aviso de que dejó de compartir desaparece', () async {
+      await invitarYAceptar();
+      await deRosa.dejarDeCompartir(deRosa.vinculoCon(ana.celular)!);
+      await pumpEventQueue();
+      expect(deAndres.retirados, ['Rosa Gómez']);
+
+      await invitarYAceptar();
+      await pumpEventQueue();
+
+      expect(andres.personasACargo, hasLength(1));
+      expect(deAndres.retirados, isEmpty);
+    });
+
     test('con el código de un vínculo cortado no se vuelve a entrar', () async {
       final invitacion = await invitarYAceptar();
       await deRosa.dejarDeCompartir(deRosa.vinculoCon(ana.celular)!);
